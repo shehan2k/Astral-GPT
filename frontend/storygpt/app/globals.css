@@ -1,0 +1,54 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: #0b0813; 
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* --- FORCE ANIMATION UTILITIES (Pasted at the absolute bottom) --- */
+
+@keyframes fluid {
+  0%, 100% { 
+    transform: translate(0px, 0px) scale(1); 
+  }
+  33% { 
+    transform: translate(100px, -80px) scale(1.4); /* Increased movement distance to make it obvious */
+  }
+  66% { 
+    transform: translate(-60px, 60px) scale(0.7); 
+  }
+}
+
+/* We use standard CSS classes here with !important to force rendering */
+.animate-fluid-bg {
+  animation: fluid 10s ease infinite !important; /* Sped up dramatically from 15s to 2s */
+}
+
+.animation-delay-2000 {
+  animation-delay: 5s !important; /* Adjusted delay to match the faster speed */
+}
+
+/* --- CUSTOM GRADIENT UTILITY --- */
+@utility bg-gemini-aurora {
+  background: linear-gradient(135deg, #10b981, #8b5cf6); /* Classic Emerald Green to Vivid Purple */
+}
