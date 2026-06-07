@@ -46,52 +46,96 @@ print("==================================================")
 
 class ChatRequest(BaseModel):
     prompt: str
-    temperature: float = 0.7 
+    temperature: float = 0.4
+    top_k: int = 50 
 
 
 @app.post("/api/chat")
 async def chat_endpoint(request: ChatRequest):
     try:
-        if not request.prompt.strip():
+        user_input = request.prompt.strip()
+        if not user_input:
             return {"response": ""}
 
-        # 🌟 Clean up formatting: Match the dominant structure in conversational_stories.txt
-        # If your dataset rows don't explicitly use the word "Input:", drop it here so weights trace smoothly!
-        full_prompt = f"<|startoftext|>\nHuman: {request.prompt.strip()}\nAssistant:"
-        
-        encoded_prompt = enc.encode(full_prompt, allowed_special={"<|startoftext|>"})
+        # Align with the training data layout
+        full_prompt = f"<|endoftext|>\nPrompt: {user_input}\nStory:\n"
+        encoded_prompt = enc.encode(full_prompt, allowed_special={"<|endoftext|>"})
         x = torch.tensor([encoded_prompt], dtype=torch.long, device=device)
-
-        # 🌟 Loosen the generation constraints so the tokens can flow out naturally
-        max_tokens_to_generate = 250 
         
-        # Force a balanced, healthy testing temperature and lower top_k
-        target_temperature = 0.8  
-        strict_top_k = 50            
+        generated_tokens = []
+        max_new_tokens = 200  
+        min_required_tokens = 40  # Give it a safe 3-4 sentence minimum floor
 
         with torch.no_grad():
-            generated_tensor = m.generate(
-                x,
-                max_new_tokens=max_tokens_to_generate,
-                temperature=target_temperature,
-                repetition_penalty=1.25, # 🛡️ Turn this OFF (set to 1.0) temporarily to check raw baseline text flow
-                top_k=strict_top_k
-            )
-            generated_tokens = generated_tensor[0].tolist()
+            for i in range(max_new_tokens):
+                logits, _ = model(x)
+                
+                # 1. Extract the last token's logits and scale by temperature
+                # Try 0.85 for a balanced structure, or 0.90 for high descriptive creativity
+                next_token_logits = logits[:, -1, :] / 0.85
+                
+                # 2. 🌟 SAFELY BAN THE STOP TOKEN UNTIL MINIMUM LENGTH IS MET
+                # Instead of running Top-K first, we actively force the stop token 
+                # to a terrible score so it's naturally filtered out.
+                if len(generated_tokens) < min_required_tokens:
+                    next_token_logits[0, 50256] = -1e9  # Severe penalty, but avoids NaN breaks
+                
+                # 3. 🛡️ CRITICAL TOP-K GUARDRAILS:
+                # We extract the top 50 values safely
+                top_k = min(50, next_token_logits.size(-1))
+                v, _ = torch.topk(next_token_logits, top_k)
+                
+                # Find the value threshold of the 50th token
+                threshold = v[:, [-1]]
+                
+                # Apply the mask safely
+                next_token_logits[next_token_logits < threshold] = -float('Inf')
+                
+                # 4. Turn scores into clean probability percentages
+                probs = torch.nn.functional.softmax(next_token_logits, dim=-1)
+                
+                # 5. Multinomial random sampling based on your percentages
+                next_token = torch.multinomial(probs, num_samples=1)
+                token_id = next_token.item()
+                
+                # Break instantly if it predicts EOT and it's allowed to stop
+                if token_id == 50256:
+                    break
+                    
+                generated_tokens.append(token_id)
+                x = torch.cat((x, next_token), dim=1)
+                
+                # 🛑 COMPACT STOP MECHANISM: 
+                # Once it passes 100 tokens, allow it to exit cleanly at any period, exclamation, or question mark
+                if len(generated_tokens) >= 100 and token_id in {13, 0, 30}: # . ! ?
+                    break
 
-        new_tokens = generated_tokens[len(encoded_prompt):]
-        generated_story = enc.decode(new_tokens).strip()
+        # Decode tokens back to readable text string
+        story_output = enc.decode(generated_tokens).strip()
         
-        if "<|endoftext|>" in generated_story:
-            generated_story = generated_story.split("<|endoftext|>")[0].strip()
+        # 🛡️ THE PRODUCTION STRIP FILTERS:
+        # Erase any dataset repetitions or formatting artifacts that bled through the edges
+        for trigger in ["Once upon a time", "Once upon a time,", "One day,", "The end.", "\n\n"]:
+            if trigger in story_output:
+                story_output = story_output.split(trigger)[0].strip()
+                
+        # Final punctuation sweep to make sure it looks like a clean story block
+        if not story_output.endswith(('.', '!', '"', '”', '?')):
+            last_period = max(story_output.rfind('.'), story_output.rfind('!'), story_output.rfind('?'))
+            if last_period != -1:
+                story_output = story_output[:last_period + 1]
 
-        if not generated_story:
-            generated_story = "The engine generated an empty sequence. Try adjusting the temperature parameters."
+        # 🚨 FINAL RECOVERY SAFETY NET:
+        # If everything somehow got stripped or filtered into an empty string,
+        # return a fallback to let you know the model generated data but filters were too tight
+        if not story_output:
+            return {"response": enc.decode(generated_tokens).strip()[:150] + "..."}
 
-        return {"response": generated_story}
+        return {"response": story_output}
 
     except Exception as e:
-        return {"error": str(e)}
+        print(f"❌ Backend Generation Error: {str(e)}")
+        return {"response": f"Server processing error: {str(e)}"}
 
 
 if __name__ == "__main__":

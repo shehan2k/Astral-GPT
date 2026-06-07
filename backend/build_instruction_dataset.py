@@ -1,70 +1,49 @@
 # build_instruction_dataset.py
 from datasets import load_dataset
-import tiktoken
-import random
 import os
 
-print("📥 Initializing Pure High-Density Instruction Dataset...")
-enc = tiktoken.get_encoding("gpt2")
-EOT_TOKEN = 50256
-BLOCK_SIZE = 256
+target_file = "conversational_stories.txt"
+target_size_mb = 500.0  
 
-# Markers
-human_prefix = "\nHuman: "
-assistant_prefix = "\nAssistant: "
+print(f"📥 Connecting to Hugging Face and streaming TinyStories splits...")
+# Load both train and validation splits to maximize our data pool
+train_dataset = load_dataset("roneneldan/TinyStories", split="train", streaming=True)
+val_dataset = load_dataset("roneneldan/TinyStories", split="validation", streaming=True)
 
-conversational_blocks = []
+# Combine them into a single stream iterator
+from itertools import chain
+full_stream = chain(train_dataset, val_dataset)
 
-try:
-    alpaca = load_dataset("tatsu-lab/alpaca", split="train")
-    print("⚙️ Processing and uniform-padding QA data pairs...")
+print(f"⚙️ Compiling and formatting prompt-conditioned matrix blocks...")
+with open(target_file, "w", encoding="utf-8") as f:
+    current_size_mb = 0.0
+    count = 0
     
-    for item in alpaca:
-        instruction = item.get("instruction", "").strip()
-        input_text = item.get("input", "").strip()
-        output = item.get("output", "").strip()
+    for item in full_stream:
+        text = item.get("text", "").strip()
+        words = text.split()
         
-        # Skip long contextual prompts or massive prose blocks
-        if input_text or len(output.split()) > 60 or len(instruction.split()) > 20:
+        # 🌟 SLIGHTLY WIDENED FILTER: Allows more stories while remaining perfectly 
+        # safe for your 256 token block size limits
+        if len(words) < 30 or len(words) > 180:
             continue
             
-        if instruction and output:
-            # Format the text template cleanly
-            full_text = f"<|startoftext|>{human_prefix}{instruction}{assistant_prefix}{output}"
-            tokens = enc.encode_ordinary(full_text)
+        # Synthesize a clean, direct instruction prompt using the opening phrase
+        prompt = f"Write a short story starting with: {' '.join(words[:5])}..."
+        
+        # Wrap everything in our rigid structural boundary layout
+        formatted_block = f"<|startoftext|>\nPrompt: {prompt}\nStory:\n{text}\n<|endoftext|>\n\n"
+        
+        f.write(formatted_block)
+        count += 1
+        
+        # Print progress logs every 5,000 blocks
+        if count % 5000 == 0:
+            current_size_mb = os.path.getsize(target_file) / (1024 * 1024)
+            print(f"▓▒░ Progress: {current_size_mb:.2f} MB written ({count:,} stories)...")
             
-            # Ensure it fits comfortably within our 256 window with room to spare
-            if len(tokens) < (BLOCK_SIZE - 2):
-                tokens.append(EOT_TOKEN) # Append real EOT cutoff
-                
-                # Dynamic uniform pad out to exactly 256 elements
-                padding_needed = BLOCK_SIZE - len(tokens)
-                tokens.extend([EOT_TOKEN] * padding_needed)
-                
-                conversational_blocks.append(tokens)
-                
-except Exception as e:
-    print(f"❌ Error loading data: {e}")
-
-print(f"✅ Processed {len(conversational_blocks):,} token-aligned sequences.")
-
-# Scale up via repetitions to reach our 50MB training block footprint
-random.shuffle(conversational_blocks)
-final_token_stream = []
-target_size_bytes = 52 * 1024 * 1024 # 52MB target
-current_bytes = 0
-
-print("⚖️ Packing binary array matrix...")
-while current_bytes < target_size_bytes:
-    for token_seq in conversational_blocks:
-        final_token_stream.extend(token_seq)
-        if len(final_token_stream) % 100000 == 0:
-            current_bytes = len(final_token_stream) * 2 # 2 bytes per uint16 token
-            if current_bytes >= target_size_bytes:
+            if current_size_mb >= target_size_mb:
                 break
 
-import numpy as np
-print("💾 Writing token matrix down to train_tokens.bin...")
-np_tokens = np.array(final_token_stream, dtype=np.uint16)
-np_tokens.tofile("train_tokens.bin")
-print(f"🎉 Done! Finalized perfectly padded binary matrix file.")
+final_size = os.path.getsize(target_file) / (1024 * 1024)
+print(f"\n🎉 Success! Combined {count:,} prompt-conditioned stories into a single {final_size:.2f} MB file.")

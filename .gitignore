@@ -1,1 +1,8 @@
 backend/*.pt
+
+backend/__pycache__/
+backend/datasets/*.txt
+
+backend/*.bin
+
+backend/*.txt

@@ -1,57 +1,63 @@
-# prepare_data.py
+import os
 import numpy as np
 import tiktoken
-import re
 
-# 1. Setup exact tokenizer match
-base_enc = tiktoken.get_encoding("gpt2")
-enc = tiktoken.Encoding(
-    name="scratch_model_sft",
-    pat_str=base_enc._pat_str,
-    mergeable_ranks=base_enc._mergeable_ranks,
-    special_tokens={
-        **base_enc._special_tokens,
-        "<|startoftext| warm>": 50256,
-        "<|endoftext|>": 50256
-    }
-)
+input_file = "conversational_stories.txt"
+train_output_file = "train_tokens.bin"
+val_output_file = "val_tokens.bin"
 
-EOT_TOKEN = 50256
+enc = tiktoken.get_encoding("gpt2")
+eot_token = 50256  # Native <|endoftext|>
 
-print("📖 Reading the massive dataset...")
-with open("conversational_stories.txt", "r", encoding="utf-8") as f:
-    content = f.read()
+print("📖 Reading raw text corpus...")
+with open(input_file, "r", encoding="utf-8") as f:
+    raw_content = f.read()
 
-# Split out entries safely
-chunks = content.split("<|endoftext|>")
+# Normalize variations to make splitting completely bulletproof
+raw_content = raw_content.replace("Prompt:", "<SPLIT>Prompt:")
+chunks = raw_content.split("<SPLIT>")
+
 all_tokens = []
+processed_count = 0
 
-print("⚡ Tokenizing and packing bytes directly into an integer array...")
+print("⚡ Extracting and packing text sequences safely...")
 for chunk in chunks:
     chunk = chunk.strip()
-    if not chunk or "selectedRelevantSnippets" in chunk:
+    if not chunk or "Story:" not in chunk:
         continue
-        
-    # Standardize to our clean 2-attribute layout
-    chunk = chunk.replace("<|startoftext|>", "").strip()
     
-    # Merge any lingering Input fields into the Human prompt safely
-    if "Human:" in chunk and "Assistant:" in chunk:
-        parts = chunk.split("Assistant:")
-        human_part = parts[0].replace("Human:", "").strip()
-        assistant_part = parts[1].strip()
-        human_part = re.sub(r"Input:\s*$", "", human_part).strip()
-        human_part = re.sub(r"\n\s*Input:\s*\n", "\n", human_part).strip()
+    try:
+        # Isolate the prompt and story cleanly regardless of newline structures
+        parts = chunk.split("Story:")
+        prompt_segment = parts[0].replace("Prompt:", "").strip()
+        story_segment = parts[1].strip()
         
-        full_block = f"<|startoftext|>\nHuman: {human_part}\nAssistant: {assistant_part}\n<|endoftext|>\n"
-    else:
-        full_block = f"<|startoftext|>\n{chunk}\n<|endoftext|>\n"
+        if not prompt_segment or not story_segment:
+            continue
+            
+        # Reconstruct into a tight, universally readable sequence block
+        formatted_block = f"<|endoftext|>\nPrompt: {prompt_segment}\nStory:\n{story_segment}\n"
         
-    # Append tokens to our master list
-    all_tokens.extend(enc.encode(full_block, allowed_special={"<|startoftext|>", "<|endoftext|>"}))
+        # Turn into tokens and append to the continuous stream
+        tokens = enc.encode(formatted_block, allowed_special={"<|endoftext|>"})
+        all_tokens.extend(tokens)
+        processed_count += 1
+        
+    except Exception:
+        continue
 
-# 2. Export straight out to a massive high-speed binary array
-print(f"💾 Saving {len(all_tokens):,} total processed tokens to disk...")
-token_array = np.array(all_tokens, dtype=np.uint16)
-token_array.tofile("train_tokens.bin")
-print("🎉 Success! Your 50MB file is now a lightning-fast 'train_tokens.bin' matrix.")
+# Convert to numpy binary matrix array
+token_matrix = np.array(all_tokens, dtype=np.uint16)
+print(f"\n✅ Done! Successfully saved {processed_count:,} stories.")
+print(f"📊 New array length: {len(token_matrix):,} tokens.")
+
+# Split 90/10
+split_idx = int(len(token_matrix) * 0.9)
+train_data = token_matrix[:split_idx]
+val_data = token_matrix[split_idx:]
+
+print(f"💾 Saving train file ({train_data.nbytes / (1024*1024):.2f} MB)...")
+train_data.tofile(train_output_file)
+
+print(f"💾 Saving val file ({val_data.nbytes / (1024*1024):.2f} MB)...")
+val_data.tofile(val_output_file)
