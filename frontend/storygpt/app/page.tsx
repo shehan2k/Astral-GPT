@@ -189,7 +189,7 @@ export default function ChatInterface() {
                   How can I help you today?
                 </h1>
                 <p className="text-gray-400 text-sm max-w-sm">
-                  Connected to <span className="font-semibold bg-gradient-to-r from-purple-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent mb-4 tracking-tight">Astral</span> Narrative Engine. Ask me to generate a story, solve a problem, or rewrite text.
+                  Connected to <span className="font-semibold bg-gradient-to-r from-purple-400 via-indigo-300 to-purple-400 bg-clip-text text-transparent mb-4 tracking-tight">Astral</span> Narrative Engine.
                 </p>
               </div>
             ) : (
@@ -212,12 +212,12 @@ export default function ChatInterface() {
                           ? "bg-red-900 text-red-100"
                           : "bg-gradient-to-tr from-purple-600 to-indigo-600 text-white"
                     }`}>
-                      {msg.role === "user" ? <User size={16} /> : <Bot size={16} />}
+                      {msg.role === "user" ? <User size={16} /> : <Atom size={16} />}
                     </div>
 
                     <div className="flex-1 space-y-1 pt-0.5">
                       <p className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-                        {msg.role === "user" ? "You" : msg.isError ? "System Alert" : "StoryGPT Engine"}
+                        {msg.role === "user" ? "You" : msg.isError ? "System Alert" : "Astral"}
                       </p>
                       <p className={`text-[15px] leading-relaxed whitespace-pre-wrap ${msg.isError ? "text-red-200" : "text-gray-200"}`}>
                         {msg.content}
@@ -279,7 +279,7 @@ export default function ChatInterface() {
               </button>
             </div>
             <p className="text-center text-[11px] text-gray-500 mt-2">
-              Connected to ForGen Native Studio Back-end. Tokens process in real-time.
+              Astral will make mistakes. Please always double check.
             </p>
           </form>
         </footer>

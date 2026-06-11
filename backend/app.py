@@ -47,7 +47,7 @@ print("==================================================")
 class ChatRequest(BaseModel):
     prompt: str
     temperature: float = 0.4
-    top_k: int = 50 
+    top_k: int = 30 
 
 
 @app.post("/api/chat")
@@ -72,7 +72,7 @@ async def chat_endpoint(request: ChatRequest):
                 
                 # 1. Extract the last token's logits and scale by temperature
                 # Try 0.85 for a balanced structure, or 0.90 for high descriptive creativity
-                next_token_logits = logits[:, -1, :] / 0.85
+                next_token_logits = logits[:, -1, :] / request.temperature
                 
                 # 2. 🌟 SAFELY BAN THE STOP TOKEN UNTIL MINIMUM LENGTH IS MET
                 # Instead of running Top-K first, we actively force the stop token 
